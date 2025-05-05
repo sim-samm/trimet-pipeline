@@ -1,5 +1,41 @@
-venv
-.venv
-env
-.DS_Store
+# Virtual environments
+venv/
+env/
+
+# Python cache and bytecode
 __pycache__/
+*.py[cod]
+*.pyo
+
+# Test output
+*.log
+coverage/
+*.cover
+*.py,cover
+
+# General clutter
+*.tmp
+*.swp
+*.bak
+*.DS_Store
+
+# Generated JSON files (add if you're auto-generating them)
+*.json
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# IDE/editor-specific
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# pipenv/Poetry
+Pipfile.lock
+poetry.lock
+
+# Jupyter (if used)
+.ipynb_checkpoints/
