@@ -40,7 +40,14 @@ def time_gap(bc, prev):
 
 def hdop_quality(bc):
     # ensure that 95% of all breadcrumbs hdop is less than 3
-    return float(bc.get("GPS_HDOP", float('inf'))) < 3
+    hdop_value = bc.get("GPS_HDOP")
+    if hdop_value is None:
+        return False  # If HDOP is missing, consider it invalid
+    
+    try:
+        return float(hdop_value) < 3
+    except (ValueError, TypeError):
+        return False  # If HDOP can't be converted to float, consider it invalid
 
 def speed(bc, prev):
     if prev is None:
@@ -57,6 +64,124 @@ def speed(bc, prev):
 
     return 0 <= speed_mph <= MAX_SPEED
 
+# Chris's assertions
+
+# Verifying vehicle IDs are positive and within our range of assigned buses
+def verify_vehicle_ids(breadcrumb):
+    if 'VEHICLE_ID' not in breadcrumb:
+        return False
+    
+    vehicle_id = breadcrumb['VEHICLE_ID']
+    
+    if not isinstance(vehicle_id, (int, float)):
+        try:
+            vehicle_id = int(vehicle_id)
+        except (ValueError, TypeError):
+            return False
+    
+    # Our range of assigned buses is 2901-99222
+    if vehicle_id < 2901 or vehicle_id > 99222:
+        return False
+    
+    return True
+
+#Verifying that the act_time is within a day (0-86400 seconds)
+# and that it is a valid number
+def verify_act_time_within_day(breadcrumb):
+    if 'ACT_TIME' not in breadcrumb:
+        return False
+    
+    act_time = breadcrumb['ACT_TIME']
+    
+    if not isinstance(act_time, (int, float)):
+        try:
+            act_time = int(act_time)
+        except (ValueError, TypeError):
+            return False
+    
+    if act_time < 0 or act_time > 86400:
+        return False
+    
+    return True
+
+# Self explanatory name. I have a pretty wide range for lat/lon 
+def verify_coordinates_within_portland(breadcrumb):
+    if 'GPS_LATITUDE' not in breadcrumb or 'GPS_LONGITUDE' not in breadcrumb:
+        return False
+    
+    MIN_LATITUDE = 45.0
+    MAX_LATITUDE = 46.0
+    MIN_LONGITUDE = -123.0
+    MAX_LONGITUDE = -122.0
+    
+    lat = breadcrumb['GPS_LATITUDE']
+    lon = breadcrumb['GPS_LONGITUDE']
+    
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+        try:
+            lat = float(lat)
+            lon = float(lon)
+        except (ValueError, TypeError):
+            return False
+    
+    if (lat < MIN_LATITUDE or lat > MAX_LATITUDE or 
+        lon < MIN_LONGITUDE or lon > MAX_LONGITUDE):
+        return False
+    
+    return True
+
+# Verifying that EVENT_NO_STOP values are non-negative
+def verify_event_no_stop_non_negative(breadcrumb):
+    if 'EVENT_NO_STOP' not in breadcrumb:
+        return False
+    
+    event_no_stop = breadcrumb['EVENT_NO_STOP']
+    
+    if not isinstance(event_no_stop, (int, float)):
+        try:
+            event_no_stop = int(event_no_stop)
+        except (ValueError, TypeError):
+            return False
+    
+    if event_no_stop < 0:
+        return False
+    
+    return True
+
+# Verify meters are increasing over time between consecutive breadcrumbs
+def verify_meters_increase_with_time(current_breadcrumb, previous_breadcrumb):
+    # If there's no previous breadcrumb, we can't make a comparison
+    if not previous_breadcrumb:
+        return True
+        
+    # Check if essential fields are present in both breadcrumbs
+    required_fields = ['VEHICLE_ID', 'OPD_DATE', 'ACT_TIME', 'METERS']
+    for field in required_fields:
+        if field not in current_breadcrumb or field not in previous_breadcrumb:
+            return False
+            
+    # Only compare breadcrumbs from the same vehicle on the same date
+    if (current_breadcrumb['VEHICLE_ID'] != previous_breadcrumb['VEHICLE_ID'] or
+        current_breadcrumb['OPD_DATE'] != previous_breadcrumb['OPD_DATE']):
+        return True
+        
+    # Extract the time and meters data
+    try:
+        curr_time = float(current_breadcrumb['ACT_TIME'])
+        prev_time = float(previous_breadcrumb['ACT_TIME'])
+        curr_meters = float(current_breadcrumb['METERS'])
+        prev_meters = float(previous_breadcrumb['METERS'])
+    except (ValueError, TypeError):
+        return False
+    
+    # If time increases but meters decrease, that's an anomaly
+    if curr_time > prev_time and curr_meters < prev_meters:
+        return False
+    
+    return True
+
+
+
 def main(input_file, output_file):
     with open(input_file, 'r') as file:
         breadcrumbs = json.load(file)
@@ -70,7 +195,12 @@ def main(input_file, output_file):
             opdate_match(bc) and
             time_gap(bc,prev) and
             hdop_quality(bc) and
-            speed(bc,prev)
+            speed(bc,prev) and
+            verify_vehicle_ids(bc) and
+            verify_act_time_within_day(bc) and
+            verify_coordinates_within_portland(bc) and
+            verify_event_no_stop_non_negative(bc) and
+            verify_meters_increase_with_time(bc, prev)
         ):
             valid.append(bc)
         
