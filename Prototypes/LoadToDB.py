@@ -63,11 +63,53 @@ def copy_load_json(conn, json_file):
     crumb_stream = io.StringIO()
 
     p, c = tee(iter(rowlist))
+    next(c, None)
+
+    first_row = next(p, None)
+    second_row = next(c, None)
+
+    row_one_two_speed = transform_speed(first_row, second_row)
+    trip_stream.write('\t'.join(map(str, 
+                                        [
+                                            first_row['EVENT_NO_TRIP'],
+                                            first_row['EVENT_NO_STOP'],
+                                            first_row['VEHICLE_ID'],
+                                            transform_service_key(first_row),
+                                            1 #direction defaulted as "forward"
+                                        ]
+                                        )) + '\n')
+        
+    crumb_stream.write('\t'.join(map(str, 
+                                        [
+                                            convert_trimet_time(first_row),
+                                            first_row['GPS_LATITUDE'],
+                                            first_row['GPS_LONGITUDE'],
+                                            row_one_two_speed,
+                                            first_row['EVENT_NO_TRIP']
+                                        ]
+                                        )) + '\n')
+    
+    trip_stream.write('\t'.join(map(str, 
+                                        [
+                                            second_row['EVENT_NO_TRIP'],
+                                            second_row['EVENT_NO_STOP'],
+                                            second_row['VEHICLE_ID'],
+                                            transform_service_key(second_row),
+                                            1 #direction defaulted as "forward"
+                                        ]
+                                        )) + '\n')
+        
+    crumb_stream.write('\t'.join(map(str, 
+                                        [
+                                            convert_trimet_time(second_row),
+                                            second_row['GPS_LATITUDE'],
+                                            second_row['GPS_LONGITUDE'],
+                                            row_one_two_speed,
+                                            second_row['EVENT_NO_TRIP']
+                                        ]
+                                        )) + '\n')
 
     for prev, curr in zip(p, c):
-        for key in curr:
-            if not curr[key]:
-                curr[key] = '0'  # replace nulls with 0 or ''
 
         trip_stream.write('\t'.join(map(str, 
                                         [
