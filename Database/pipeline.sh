@@ -18,18 +18,42 @@ latest_file=$(echo "$latest_files" | sort | tail -n1)
 
 # Ensure a file was found
 if [[ ! -f "$latest_file" ]]; then
-  echo "No valid file found. Exiting!" >&2
-  exit 1
+	echo "No valid file found. Exiting!" >&2
+	exit 1
 fi
 
 echo "Latest usable file: $latest_file"
 
 #Run assertions
 to_load="tl_${latest_file##*/}"
-env/bin/python  assertions.py "$latest_file" "$to_load"
+env/bin/python  assertions.py "$latest_file" "$to_load" || {
+	echo "Assertions failed. Exiting!" 
+	exit 2
+}
+
+#Calculate Lines Removed
 original_lines=$(wc -l < "$latest_file")
 new_lines=$(wc -l < "$to_load")
 echo "Records removed: $(( original_lines - new_lines ))"
 
 #Run transform and load
-env/bin/python transform_load.py -d "$to_load"
+env/bin/python transform_load.py -d "$to_load" || {
+	echo "Load failed. Exiting!" 
+	exit 2
+}
+
+#Removing temp load file
+echo "Removing temporary load file: $to_load"
+rm "$to_load"
+
+#Compress and move zip file then remove original
+zip_name=$(basename "$latest_file" .json).zip
+echo "Compressing $latest_file"
+if zip -j "$zip_name" "$latest_file" -9; then
+	mv "$zip_name" ./Archive/
+    rm "$latest_file"
+    echo "Removed original $latest_file"
+    echo "Moved ${latest_file}.zip to Archive/"
+else
+    echo "❌ Zip failed. Original file preserved."
+fi
