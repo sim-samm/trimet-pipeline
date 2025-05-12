@@ -1,28 +1,34 @@
 #!/bin/bash
 
 # Get latest file
-# Get non-empty files
-files=$(find Data/ -type f -name 'bus_data_*.json' ! -size 0c)
+# Optional: user-provided latest file
+if [[ -n "$1" && -f "$1" ]]; then
+    latest_file="$1"
+    echo "Using user-provided file: $latest_file"
+else
+	# Get non-empty files
+	files=$(find Data/ -type f -name 'bus_data_*.json' ! -size 0c)
 
-# Extract just the date from filenames
-dates=$(echo "$files" | sed -E 's|.*bus_data_([0-9]{8})_[0-9]{6}\.json|\1|' | sort | uniq)
+	# Extract just the date from filenames
+	dates=$(echo "$files" | sed -E 's|.*bus_data_([0-9]{8})_[0-9]{6}\.json|\1|' | sort | uniq)
 
-# Find the latest date
-latest_date=$(echo "$dates" | sort -nr | head -n1)
+	# Find the latest date
+	latest_date=$(echo "$dates" | sort -nr | head -n1)
 
-# From that date, get all matching non-empty files
-latest_files=$(echo "$files" | grep "$latest_date")
+	# From that date, get all matching non-empty files
+	latest_files=$(echo "$files" | grep "$latest_date")
 
-# Pick the latest file (by timestamp in filename)
-latest_file=$(echo "$latest_files" | sort | tail -n1)
+	# Pick the latest file (by timestamp in filename)
+	latest_file=$(echo "$latest_files" | sort | tail -n1)
 
-# Ensure a file was found
-if [[ ! -f "$latest_file" ]]; then
-	echo "No valid file found. Exiting!" >&2
-	exit 1
+	# Ensure a file was found
+	if [[ ! -f "$latest_file" ]]; then
+		echo "No valid file found. Exiting!" >&2
+		exit 1
+	fi
+
+	echo "Latest usable file: $latest_file"
 fi
-
-echo "Latest usable file: $latest_file"
 
 #Run assertions
 to_load="tl_${latest_file##*/}"
