@@ -53,7 +53,7 @@ def speed(bc, prev):
     if prev is None:
         return True
     
-    MAX_SPEED = 65 # mph
+    MAX_SPEED = 85 # mph
 
     # remove outliers of speed distribution
     delta_m = bc["METERS"] - prev["METERS"]
