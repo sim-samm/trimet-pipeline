@@ -32,9 +32,16 @@ def opdate_match(bc):
         return False
 
 def time_gap(bc, prev):
-    # Median time gap between consecutive breadcrumbs act_time between 1-35 seconds 
+    # Median time gap between consecutive breadcrumbs act_time between 1-35 seconds
     if prev is None:
         return True
+    
+    if (bc.get("VEHICLE_ID") != prev.get("VEHICLE_ID")):
+        return True
+
+    if prev is None:
+        return True
+
     gap = bc["ACT_TIME"] - prev["ACT_TIME"]
     return 1 <= gap <= 35
 
