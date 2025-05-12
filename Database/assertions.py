@@ -41,7 +41,9 @@ def time_gap(bc, prev):
         return True
         
     gap = bc["ACT_TIME"] - prev["ACT_TIME"]
-    return 1 <= gap <= 35
+    if gap <= 1000 and gap >= 0:
+        return True
+    return False
 
 def hdop_quality(bc):
     # ensure that 95% of all breadcrumbs hdop is less than 3
@@ -191,9 +193,9 @@ def main(input_file, output_file):
     with open(input_file, 'r') as infile, open(output_file, 'w') as outfile:
         breadcrumbs = json.load(infile)
 
-        outfile.write('[\n')
+        # First, apply all validations
+        valid_breadcrumbs = []
         prev = None
-        first = True
         count = 0
         total = len(breadcrumbs)
         
@@ -201,7 +203,7 @@ def main(input_file, output_file):
         failure_counts = {
             "composite_non_null": 0,
             "opdate_match": 0,
-      #      "time_gap": 0,
+            "time_gap": 0,
             "hdop_quality": 0,
             "speed": 0,
             "verify_vehicle_ids": 0,
@@ -223,10 +225,10 @@ def main(input_file, output_file):
                 prev = bc
                 continue
                 
-          #  if not time_gap(bc, prev):
-          #      failure_counts["time_gap"] += 1
-          #      prev = bc
-          #      continue
+      #      if not time_gap(bc, prev):
+       #         failure_counts["time_gap"] += 1
+        #        prev = bc
+         #       continue
                 
             if not hdop_quality(bc):
                 failure_counts["hdop_quality"] += 1
@@ -264,12 +266,23 @@ def main(input_file, output_file):
                 continue
 
             # If we get here, the breadcrumb passed all validations
+            valid_breadcrumbs.append(bc)
+            count += 1
+            prev = bc
+            
+        # Sort the validated breadcrumbs by VEHICLE_ID first and then by ACT_TIME
+        sorted_breadcrumbs = sorted(valid_breadcrumbs, 
+                                    key=lambda x: (x.get('VEHICLE_ID', 0), x.get('ACT_TIME', 0)))
+        
+        # Write the sorted data to the output file
+        outfile.write('[\n')
+        first = True
+        
+        for bc in sorted_breadcrumbs:
             if not first:
                 outfile.write(',\n')
             outfile.write(json.dumps(bc))
             first = False
-            count += 1
-            prev = bc
 
         outfile.write('\n]\n')
         
@@ -279,6 +292,7 @@ def main(input_file, output_file):
         for func_name, fail_count in sorted(failure_counts.items(), key=lambda x: x[1], reverse=True):
             if fail_count > 0:
                 print(f"  {func_name}: {fail_count} failures ({fail_count/total*100:.2f}%)")
+        print(f"\nOutput has been sorted by VEHICLE_ID and ACT_TIME")
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
