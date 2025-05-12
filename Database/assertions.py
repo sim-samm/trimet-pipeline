@@ -32,16 +32,9 @@ def opdate_match(bc):
         return False
 
 def time_gap(bc, prev):
-    # Median time gap between consecutive breadcrumbs act_time between 1-35 seconds
+    # Median time gap between consecutive breadcrumbs act_time between 1-35 seconds 
     if prev is None:
         return True
-    
-    if (bc.get("VEHICLE_ID") != prev.get("VEHICLE_ID")):
-        return True
-
-    if prev is None:
-        return True
-
     gap = bc["ACT_TIME"] - prev["ACT_TIME"]
     return 1 <= gap <= 35
 
@@ -190,44 +183,100 @@ def verify_meters_increase_with_time(current_breadcrumb, previous_breadcrumb):
 
 
 def main(input_file, output_file):
-    processed = 0
-    rejected = 0
     with open(input_file, 'r') as infile, open(output_file, 'w') as outfile:
         breadcrumbs = json.load(infile)
 
         outfile.write('[\n')
         prev = None
         first = True
+        count = 0
+        total = len(breadcrumbs)
+        
+        # Counters for diagnostic purposes
+        failure_counts = {
+            "composite_non_null": 0,
+            "opdate_match": 0,
+            "time_gap": 0,
+            "hdop_quality": 0,
+            "speed": 0,
+            "verify_vehicle_ids": 0,
+            "verify_act_time_within_day": 0,
+            "verify_coordinates_within_portland": 0,
+            "verify_event_no_stop_non_negative": 0,
+            "verify_meters_increase_with_time": 0
+        }
 
         for bc in breadcrumbs:
-            processed += 1
-            if (
-                composite_non_null(bc) and
-                opdate_match(bc) and
-                time_gap(bc, prev) and
-                hdop_quality(bc) and
-                speed(bc, prev) and
-                verify_vehicle_ids(bc) and
-                verify_act_time_within_day(bc) and
-                verify_coordinates_within_portland(bc) and
-                verify_event_no_stop_non_negative(bc) and
-                verify_meters_increase_with_time(bc, prev)
-            ):
-                if not first:
-                    outfile.write(',\n')
-                outfile.write(json.dumps(bc)) #print record on own line
-                first = False
-            else:
-                rejected += 1
+            # Test each validation function separately and track failures
+            if not composite_non_null(bc):
+                failure_counts["composite_non_null"] += 1
+                prev = bc
+                continue
+                
+            if not opdate_match(bc):
+                failure_counts["opdate_match"] += 1
+                prev = bc
+                continue
+                
+            if not time_gap(bc, prev):
+                failure_counts["time_gap"] += 1
+                prev = bc
+                continue
+                
+            if not hdop_quality(bc):
+                failure_counts["hdop_quality"] += 1
+                prev = bc
+                continue
+                
+            if not speed(bc, prev):
+                failure_counts["speed"] += 1
+                prev = bc
+                continue
+                
+            if not verify_vehicle_ids(bc):
+                failure_counts["verify_vehicle_ids"] += 1
+                prev = bc
+                continue
+                
+            if not verify_act_time_within_day(bc):
+                failure_counts["verify_act_time_within_day"] += 1
+                prev = bc
+                continue
+                
+            if not verify_coordinates_within_portland(bc):
+                failure_counts["verify_coordinates_within_portland"] += 1
+                prev = bc
+                continue
+                
+            if not verify_event_no_stop_non_negative(bc):
+                failure_counts["verify_event_no_stop_non_negative"] += 1
+                prev = bc
+                continue
+                
+            if not verify_meters_increase_with_time(bc, prev):
+                failure_counts["verify_meters_increase_with_time"] += 1
+                prev = bc
+                continue
 
+            # If we get here, the breadcrumb passed all validations
+            if not first:
+                outfile.write(',\n')
+            outfile.write(json.dumps(bc))
+            first = False
+            count += 1
             prev = bc
 
         outfile.write('\n]\n')
-        print("Processed: ", processed)
-        print("Rejected: ", rejected)
+        
+        # Print diagnostic information
+        print(f"\nProcessed {count} out of {total} breadcrumbs ({count/total*100:.2f}%)")
+        print("\nFailure counts by validation function:")
+        for func_name, fail_count in sorted(failure_counts.items(), key=lambda x: x[1], reverse=True):
+            if fail_count > 0:
+                print(f"  {func_name}: {fail_count} failures ({fail_count/total*100:.2f}%)")
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        print("Usage: python Jonah_Assertions.py <input.json> <output.json>")
+        print("Usage: python assertions.py <input.json> <output.json>")
         sys.exit(1)
     main(sys.argv[1], sys.argv[2])
