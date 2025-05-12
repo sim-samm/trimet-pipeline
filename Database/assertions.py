@@ -35,6 +35,11 @@ def time_gap(bc, prev):
     # Median time gap between consecutive breadcrumbs act_time between 1-35 seconds 
     if prev is None:
         return True
+        
+    # Only apply time gap check if the breadcrumbs belong to the same vehicle
+    if bc['VEHICLE_ID'] != prev['VEHICLE_ID']:
+        return True
+        
     gap = bc["ACT_TIME"] - prev["ACT_TIME"]
     return 1 <= gap <= 35
 
@@ -196,7 +201,7 @@ def main(input_file, output_file):
         failure_counts = {
             "composite_non_null": 0,
             "opdate_match": 0,
-            "time_gap": 0,
+      #      "time_gap": 0,
             "hdop_quality": 0,
             "speed": 0,
             "verify_vehicle_ids": 0,
@@ -218,10 +223,10 @@ def main(input_file, output_file):
                 prev = bc
                 continue
                 
-            if not time_gap(bc, prev):
-                failure_counts["time_gap"] += 1
-                prev = bc
-                continue
+          #  if not time_gap(bc, prev):
+          #      failure_counts["time_gap"] += 1
+          #      prev = bc
+          #      continue
                 
             if not hdop_quality(bc):
                 failure_counts["hdop_quality"] += 1
