@@ -183,9 +183,8 @@ def verify_meters_increase_with_time(current_breadcrumb, previous_breadcrumb):
 
 
 def main(input_file, output_file):
-    import json
-
-def main(input_file, output_file):
+    processed = 0
+    rejected = 0
     with open(input_file, 'r') as infile, open(output_file, 'w') as outfile:
         breadcrumbs = json.load(infile)
 
@@ -194,6 +193,7 @@ def main(input_file, output_file):
         first = True
 
         for bc in breadcrumbs:
+            processed += 1
             if (
                 composite_non_null(bc) and
                 opdate_match(bc) and
@@ -210,10 +210,14 @@ def main(input_file, output_file):
                     outfile.write(',\n')
                 outfile.write(json.dumps(bc)) #print record on own line
                 first = False
+            else:
+                rejected += 1
 
             prev = bc
 
         outfile.write('\n]\n')
+        print("Processed: ", processed)
+        print("Rejected: ", rejected)
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
