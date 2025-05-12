@@ -183,31 +183,37 @@ def verify_meters_increase_with_time(current_breadcrumb, previous_breadcrumb):
 
 
 def main(input_file, output_file):
-    with open(input_file, 'r') as file:
-        breadcrumbs = json.load(file)
+    import json
 
-    valid = []
-    prev = None
+def main(input_file, output_file):
+    with open(input_file, 'r') as infile, open(output_file, 'w') as outfile:
+        breadcrumbs = json.load(infile)
 
-    for bc in breadcrumbs:
-        if (
-            composite_non_null(bc) and
-            opdate_match(bc) and
-            time_gap(bc,prev) and
-            hdop_quality(bc) and
-            speed(bc,prev) and
-            verify_vehicle_ids(bc) and
-            verify_act_time_within_day(bc) and
-            verify_coordinates_within_portland(bc) and
-            verify_event_no_stop_non_negative(bc) and
-            verify_meters_increase_with_time(bc, prev)
-        ):
-            valid.append(bc)
-        
-        prev = bc
+        outfile.write('[\n')
+        prev = None
+        first = True
 
-    with open(output_file, 'w') as file:
-        json.dump(valid, file, indent=2)
+        for bc in breadcrumbs:
+            if (
+                composite_non_null(bc) and
+                opdate_match(bc) and
+                time_gap(bc, prev) and
+                hdop_quality(bc) and
+                speed(bc, prev) and
+                verify_vehicle_ids(bc) and
+                verify_act_time_within_day(bc) and
+                verify_coordinates_within_portland(bc) and
+                verify_event_no_stop_non_negative(bc) and
+                verify_meters_increase_with_time(bc, prev)
+            ):
+                if not first:
+                    outfile.write(',\n')
+                outfile.write(json.dumps(bc)) #print record on own line
+                first = False
+
+            prev = bc
+
+        outfile.write('\n]\n')
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:

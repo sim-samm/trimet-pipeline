@@ -21,6 +21,7 @@ coverage/
 
 # Generated JSON files (add if you're auto-generating them)
 *.json
+*.zip
 
 # Build artifacts
 build/
