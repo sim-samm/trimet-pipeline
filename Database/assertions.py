@@ -1,5 +1,6 @@
 import json 
 import sys
+import pandas as pd
 from datetime import datetime
 
 """
@@ -39,6 +40,10 @@ def time_gap(bc, prev):
     # Only apply time gap check if the breadcrumbs belong to the same vehicle
     if bc['VEHICLE_ID'] != prev['VEHICLE_ID']:
         return True
+
+    # Only apply time gap check if the breadcrumbs belong to the same trip
+    if bc['EVENT_NO_TRIP'] != prev['EVENT_NO_TRIP']:
+        return True
         
     gap = bc["ACT_TIME"] - prev["ACT_TIME"]
     if gap <= 1000 and gap >= 0:
@@ -58,6 +63,14 @@ def hdop_quality(bc):
 
 def speed(bc, prev):
     if prev is None:
+        return True
+
+    # Only apply speed check if the breadcrumbs belong to the same vehicle
+    if bc['VEHICLE_ID'] != prev['VEHICLE_ID']:
+        return True
+
+    # Only apply speed check if the breadcrumbs belong to the same trip
+    if bc['EVENT_NO_TRIP'] != prev['EVENT_NO_TRIP']:
         return True
     
     MAX_SPEED = 85 # mph
@@ -190,8 +203,12 @@ def verify_meters_increase_with_time(current_breadcrumb, previous_breadcrumb):
 
 
 def main(input_file, output_file):
-    with open(input_file, 'r') as infile, open(output_file, 'w') as outfile:
-        breadcrumbs = json.load(infile)
+    with open(output_file, 'w') as outfile:
+        breadcrumbs = pd.read_json(input_file)
+
+        # Sort by VEHICLE_ID first, then by ACT_TIME within each vehicle
+        breadcrumbs = breadcrumbs.sort_values(by=['VEHICLE_ID', 'ACT_TIME'])
+        
 
         # First, apply all validations
         valid_breadcrumbs = []
@@ -213,7 +230,7 @@ def main(input_file, output_file):
             "verify_meters_increase_with_time": 0
         }
 
-        for bc in breadcrumbs:
+        for bc in breadcrumbs.to_dict(orient="records"):
             # Test each validation function separately and track failures
             if not composite_non_null(bc):
                 failure_counts["composite_non_null"] += 1
@@ -224,12 +241,12 @@ def main(input_file, output_file):
                 failure_counts["opdate_match"] += 1
                 prev = bc
                 continue
-                
-      #      if not time_gap(bc, prev):
-       #         failure_counts["time_gap"] += 1
-        #        prev = bc
-         #       continue
-                
+
+            if not time_gap(bc, prev):
+                failure_counts["time_gap"] += 1
+                prev = bc
+                continue
+
             if not hdop_quality(bc):
                 failure_counts["hdop_quality"] += 1
                 prev = bc
@@ -270,15 +287,11 @@ def main(input_file, output_file):
             count += 1
             prev = bc
             
-        # Sort the validated breadcrumbs by VEHICLE_ID first and then by ACT_TIME
-        sorted_breadcrumbs = sorted(valid_breadcrumbs, 
-                                    key=lambda x: (x.get('VEHICLE_ID', 0), x.get('ACT_TIME', 0)))
-        
         # Write the sorted data to the output file
         outfile.write('[\n')
         first = True
         
-        for bc in sorted_breadcrumbs:
+        for bc in valid_breadcrumbs:
             if not first:
                 outfile.write(',\n')
             outfile.write(json.dumps(bc))
