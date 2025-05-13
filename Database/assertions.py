@@ -78,7 +78,7 @@ def speed(bc, prev):
     # remove outliers of speed distribution
     delta_m = bc["METERS"] - prev["METERS"]
     delta_t = bc["ACT_TIME"] - prev["ACT_TIME"]
-    speed_m_s = delta_m / delta_t       # meters per second
+    speed_m_s = delta_m / delta_t if delta_t else 0  # meters per second and time not 0
     # speed_kmh = speed_m_s * 3.6         # kilometers per hour
     speed_mph = speed_m_s * 2.2369362921 # miles per hour
 
@@ -203,8 +203,13 @@ def verify_meters_increase_with_time(current_breadcrumb, previous_breadcrumb):
 
 
 def main(input_file, output_file):
-    with open(output_file, 'w') as outfile:
-        breadcrumbs = pd.read_json(input_file)
+    with open(input_file, 'r') as infile, open(output_file, 'w') as outfile:
+        raw_data = json.load(infile) #keep data as strings
+
+        breadcrumbs = pd.DataFrame(raw_data)
+
+        #Remove duplicate rows from subscriber errors
+        breadcrumbs.drop_duplicates(inplace=True)
 
         # Sort by VEHICLE_ID first, then by ACT_TIME within each vehicle
         breadcrumbs = breadcrumbs.sort_values(by=['VEHICLE_ID', 'ACT_TIME'])

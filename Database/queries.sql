@@ -72,7 +72,7 @@ ORDER BY vehicle_count DESC, speed DESC;
 SELECT trip_id, MAX(tstamp) - MIN(tstamp) AS trip_time
 FROM breadcrumb
 GROUP BY trip_id
-ORDER BY trip_duration DESC
+ORDER BY trip_time DESC
 LIMIT 1;
 
 
@@ -113,7 +113,10 @@ LIMIT 5;
 
 
 -- 12.What is the average end time for trips? 
-SELECT to_timestamp(AVG(EXTRACT(EPOCH FROM tstamp))) AS avg_end_time
+SELECT to_char(
+         to_timestamp(AVG(EXTRACT(EPOCH FROM tstamp::time))),
+         'HH24:MI:SS'
+       ) AS avg_end_time_of_day
 FROM (
   SELECT MAX(tstamp) AS tstamp
   FROM breadcrumb
