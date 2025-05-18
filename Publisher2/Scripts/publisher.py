@@ -42,37 +42,57 @@ class BusDataPublisher:
         self.api_pull_count = 0
         self.pubsub_publish_count = 0
         self.request_error_count = 0
-        
-    #Fetch bus data from the API for a specific bus ID.
+          #Fetch bus data from the API for a specific bus ID.
     def fetch_bus_data(self, bus_id):
         api_url = f"https://busdata.cs.pdx.edu/api/getStopEvents?vehicle_num={bus_id}"
         try:
             response = requests.get(api_url)
-            response.raise_for_status()  
+            response.raise_for_status()
+            json_data = response.json()
             self.api_pull_count += 1
-            return response.json()  
+            
+            # Check if the data is an empty list or not the expected format
+            if not json_data or not isinstance(json_data, list):
+                print(f"Warning: Received empty or invalid data for bus {bus_id}")
+                # Don't count this as an error since the API call succeeded
+                return []
+                
+            return json_data
         except Exception as e:
             print(f"Error fetching data for bus {bus_id}: {e}")
             self.request_error_count += 1
-            return None
-
-    #Publish a message to Google Cloud Pub/Sub.
+            return None    #Publish a message to Google Cloud Pub/Sub.
     def publish_message(self, data):
         try:
+            # Check if the data is valid
+            if not isinstance(data, dict):
+                print(f"Warning: Skipping invalid data format: {type(data)}. Expected dict.")
+                return None
+                
             message_data = json.dumps(data).encode("utf-8")
             future = self.publisher.publish(self.topic_path, message_data)
             self.pubsub_publish_count += 1
-            if self.pubsub_publish_count % 50000 == 0:
+            
+            # Provide more frequent feedback
+            if self.pubsub_publish_count % 100 == 0:
                 print(f"Published {self.pubsub_publish_count} messages so far...")
+                
             return future
         except Exception as e:
-            print(f"Error publishing record #{self.pubsub_publish_count}: {e}")
+            print(f"Error publishing record: {e}")
+            print(f"Problematic data: {data[:100]}..." if isinstance(data, str) else f"Problematic data type: {type(data)}")
             return None
-    
-    #Process a single bus ID - fetch data and publish all records.
+      #Process a single bus ID - fetch data and publish all records.
     def process_bus_id(self, bus_id):
         bus_data = self.fetch_bus_data(bus_id)
-        if not bus_data:
+        if bus_data is None:  # Only None means error, empty list is valid but has no data
+            return
+            
+        # Print debug info about the data received
+        print(f"Bus {bus_id}: Retrieved {len(bus_data)} records")
+        
+        if len(bus_data) == 0:
+            # No data for this bus ID, but API call was successful
             return
             
         future_list = [] # collect futures
@@ -80,13 +100,17 @@ class BusDataPublisher:
             future = self.publish_message(data)
             if future:
                 future_list.append(future)
-                
-        # Ensure all futures complete
-        for future in futures.as_completed(future_list):
-            try:
-                future.result()  # Check for exceptions
-            except Exception as e:
-                print(f"Future publish failed: {e}")
+        
+        # If we have futures to process, wait for them to complete
+        if future_list:
+            print(f"Processing {len(future_list)} publish operations for bus {bus_id}")
+            
+            # Ensure all futures complete
+            for future in futures.as_completed(future_list):
+                try:
+                    future.result()  # Check for exceptions
+                except Exception as e:
+                    print(f"Future publish failed: {e}")
     
     #Process all bus IDs in the BUS_IDS list.
     def process_all_buses(self):
@@ -101,9 +125,32 @@ class BusDataPublisher:
 
 
 def main():
-    publisher = BusDataPublisher()
-    publisher.process_all_buses()
-    publisher.print_statistics()
+    try:
+        print("Starting Bus Data Publisher...")
+        print(f"Will process {len(BusDataPublisher.BUS_IDS)} bus IDs")
+        print("Initializing publisher client...")
+        
+        publisher = BusDataPublisher()
+        
+        # Test connection to Pub/Sub before processing
+        try:
+            # Get the topic to verify connection works
+            test_topic = publisher.publisher.get_topic(request={"topic": publisher.topic_path})
+            print(f"Successfully connected to Pub/Sub topic: {publisher.topic_path}")
+        except Exception as e:
+            print(f"WARNING: Could not verify Pub/Sub connection: {e}")
+            print("Continuing anyway, but this might cause publishing failures.")
+        
+        print("Beginning to process all buses...")
+        publisher.process_all_buses()
+        
+        print("\nProcessing complete. Final statistics:")
+        publisher.print_statistics()
+        
+    except Exception as e:
+        print(f"Fatal error in main program: {e}")
+        import traceback
+        traceback.print_exc()
 
 
 if __name__ == "__main__":
