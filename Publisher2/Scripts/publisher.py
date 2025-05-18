@@ -42,47 +42,117 @@ class BusDataPublisher:
         self.api_pull_count = 0
         self.pubsub_publish_count = 0
         self.request_error_count = 0
-          #Fetch bus data from the API for a specific bus ID.
+        #Fetch bus data from the API for a specific bus ID.
     def fetch_bus_data(self, bus_id):
         api_url = f"https://busdata.cs.pdx.edu/api/getStopEvents?vehicle_num={bus_id}"
         try:
             response = requests.get(api_url)
             response.raise_for_status()
-            json_data = response.json()
-            self.api_pull_count += 1
             
-            # Check if the data is an empty list or not the expected format
-            if not json_data or not isinstance(json_data, list):
-                print(f"Warning: Received empty or invalid data for bus {bus_id}")
-                # Don't count this as an error since the API call succeeded
-                return []
+            # First, try to get the raw text
+            text_data = response.text
+            
+            # If the response is empty, handle that case
+            if not text_data:
+                print(f"Warning: Empty response for bus {bus_id}")
+                self.request_error_count += 1
+                return None
                 
-            return json_data
+            # Print first 100 chars of response to debug what we're getting
+            print(f"Sample response for bus {bus_id}: {text_data[:100]}...")
+            
+            # Parse the tabular data from the response
+            # Since it appears to be tab-separated values with headers and multiple tables
+            try:
+                lines = text_data.strip().split('\n')
+                
+                # Find all table headers in the response
+                table_start_indices = []
+                trip_ids = []
+                
+                for i, line in enumerate(lines):
+                    if line.startswith("Stop events for PDX_TRIP "):
+                        # This line indicates the start of a new table
+                        trip_id = line.strip().split(" ")[-1]
+                        trip_ids.append(trip_id)
+                        table_start_indices.append(i)
+                
+                print(f"Found {len(table_start_indices)} tables (trips) for bus {bus_id}")
+                
+                result = []
+                
+                # Process each table separately
+                for table_index, start_idx in enumerate(table_start_indices):
+                    trip_id = trip_ids[table_index]
+                    print(f"Processing trip {trip_id} for bus {bus_id}")
+                    
+                    # The header row is always one line after the table start indicator
+                    headers_idx = start_idx + 1
+                    
+                    # Make sure we have a header row
+                    if headers_idx < len(lines):
+                        headers = lines[headers_idx].split('\t')
+                        
+                        # Clean up headers
+                        cleaned_headers = []
+                        for header in headers:
+                            cleaned_headers.append(header.strip())
+                        
+                        # Determine the range of data rows for this table
+                        data_start_idx = headers_idx + 1
+                        data_end_idx = len(lines)
+                        
+                        # If there's another table, stop at that table
+                        if table_index < len(table_start_indices) - 1:
+                            data_end_idx = table_start_indices[table_index + 1]
+                        
+                        # Process data rows for this table
+                        for line_index in range(data_start_idx, data_end_idx):
+                            if line_index >= len(lines):
+                                break
+                                
+                            line = lines[line_index]
+                            if not line.strip():
+                                continue
+                                
+                            values = line.split('\t')
+                            if len(values) >= 3:  # Ensure we have at least some data columns
+                                entry = {}
+                                
+                                # Add the bus ID and trip ID to each record for tracking
+                                entry['vehicle_id'] = str(bus_id)
+                                entry['trip_id'] = trip_id
+                                
+                                # Map each value to its header
+                                for i, value in enumerate(values):
+                                    if i < len(cleaned_headers):
+                                        header = cleaned_headers[i]
+                                        # Only add if header is not empty
+                                        if header:
+                                            entry[header] = value.strip() if value else ""
+                                    else:
+                                        # Handle extra values without headers
+                                        entry[f"column_{i}"] = value.strip() if value else ""
+                                
+                                # Only add records that have some useful data
+                                if len(entry) > 2:  # More than just the vehicle_id and trip_id
+                                    result.append(entry)
+                
+                self.api_pull_count += 1
+                print(f"Successfully parsed {len(result)} total records across {len(table_start_indices)} trips for bus {bus_id}")
+                return result
+                
+            except Exception as parse_error:
+                print(f"Error parsing data for bus {bus_id}: {parse_error}")
+                print(f"Raw data sample: {text_data[:200]}")
+                self.request_error_count += 1
+                return None
+            
         except Exception as e:
             print(f"Error fetching data for bus {bus_id}: {e}")
             self.request_error_count += 1
-            return None    #Publish a message to Google Cloud Pub/Sub.
-    def publish_message(self, data):
-        try:
-            # Check if the data is valid
-            if not isinstance(data, dict):
-                print(f"Warning: Skipping invalid data format: {type(data)}. Expected dict.")
-                return None
-                
-            message_data = json.dumps(data).encode("utf-8")
-            future = self.publisher.publish(self.topic_path, message_data)
-            self.pubsub_publish_count += 1
-            
-            # Provide more frequent feedback
-            if self.pubsub_publish_count % 100 == 0:
-                print(f"Published {self.pubsub_publish_count} messages so far...")
-                
-            return future
-        except Exception as e:
-            print(f"Error publishing record: {e}")
-            print(f"Problematic data: {data[:100]}..." if isinstance(data, str) else f"Problematic data type: {type(data)}")
-            return None
-      #Process a single bus ID - fetch data and publish all records.
+            return None    #Publish a message to Google Cloud Pub/Sub.    def publish_message(self, data):
+
     def process_bus_id(self, bus_id):
         bus_data = self.fetch_bus_data(bus_id)
         if bus_data is None:  # Only None means error, empty list is valid but has no data
@@ -127,6 +197,7 @@ class BusDataPublisher:
 def main():
     try:
         print("Starting Bus Data Publisher...")
+        
         print(f"Will process {len(BusDataPublisher.BUS_IDS)} bus IDs")
         print("Initializing publisher client...")
         
@@ -135,7 +206,7 @@ def main():
         # Test connection to Pub/Sub before processing
         try:
             # Get the topic to verify connection works
-            test_topic = publisher.publisher.get_topic(request={"topic": publisher.topic_path})
+            publisher.publisher.get_topic(request={"topic": publisher.topic_path})
             print(f"Successfully connected to Pub/Sub topic: {publisher.topic_path}")
         except Exception as e:
             print(f"WARNING: Could not verify Pub/Sub connection: {e}")
