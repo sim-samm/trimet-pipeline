@@ -1,0 +1,15 @@
+[Unit]
+Description=Publisher using Python Virtual Environment
+After=network.target
+
+[Service]
+Type=simple
+User=mrsloggett
+WorkingDirectory=/home/mrsloggett/publisher/
+ExecStart=/home/mrsloggett/publisher/venv/bin/python /home/mrsloggett/publisher/publisher.py
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
