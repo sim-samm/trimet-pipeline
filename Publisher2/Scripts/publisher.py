@@ -161,7 +161,26 @@ class BusDataPublisher:
         except Exception as e:
             print(f"Error fetching data for bus {bus_id}: {e}")
             self.request_error_count += 1
-            return None    #Publish a message to Google Cloud Pub/Sub.    def publish_message(self, data):
+            return None
+    
+    #Publish a message to Google Cloud Pub/Sub.
+    def publish_message(self, data):
+        try:
+            # Convert the data to JSON
+            data_str = json.dumps(data)
+            
+            # Encode as bytes for Pub/Sub
+            data_bytes = data_str.encode("utf-8")
+            
+            # Publish the message
+            future = self.publisher.publish(self.topic_path, data=data_bytes)
+            self.pubsub_publish_count += 1
+            return future
+            
+        except Exception as e:
+            print(f"Error publishing message: {e}")
+            print(f"Message data sample: {str(data)[:100]}...")
+            return None
 
     def process_bus_id(self, bus_id):
         bus_data = self.fetch_bus_data(bus_id)
