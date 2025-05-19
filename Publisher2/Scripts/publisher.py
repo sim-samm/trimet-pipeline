@@ -59,9 +59,6 @@ class BusDataPublisher:
                 self.request_error_count += 1
                 return None
                 
-            # Print first 100 chars of response to debug what we're getting
-            print(f"Sample response for bus {bus_id}: {html_content[:100]}...")
-            
             # Parse the tabular data using BeautifulSoup
             try:
                 # Parse the HTML
