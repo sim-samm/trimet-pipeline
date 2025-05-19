@@ -4,6 +4,7 @@ import json
 from datetime import datetime
 from concurrent import futures
 import sys
+from bs4 import BeautifulSoup  # For HTML parsing
 
 
 class BusDataPublisher:
@@ -50,101 +51,110 @@ class BusDataPublisher:
             response.raise_for_status()
             
             # First, try to get the raw text
-            text_data = response.text
+            html_content = response.text
             
             # If the response is empty, handle that case
-            if not text_data:
+            if not html_content:
                 print(f"Warning: Empty response for bus {bus_id}")
                 self.request_error_count += 1
                 return None
                 
             # Print first 100 chars of response to debug what we're getting
-            print(f"Sample response for bus {bus_id}: {text_data[:100]}...")
+            print(f"Sample response for bus {bus_id}: {html_content[:100]}...")
             
-            # Parse the tabular data from the response
-            # Since it appears to be tab-separated values with headers and multiple tables
+            # Parse the tabular data using BeautifulSoup
             try:
-                lines = text_data.strip().split('\n')
+                # Parse the HTML
+                soup = BeautifulSoup(html_content, 'html.parser')
                 
-                # Find all table headers in the response
-                table_start_indices = []
-                trip_ids = []
+                # Find all h2 elements - these indicate table trip headers
+                trip_headers = soup.find_all('h2')
                 
-                for i, line in enumerate(lines):
-                    if line.startswith("Stop events for PDX_TRIP "):
-                        # This line indicates the start of a new table
-                        trip_id = line.strip().split(" ")[-1]
-                        trip_ids.append(trip_id)
-                        table_start_indices.append(i)
-                
-                print(f"Found {len(table_start_indices)} tables (trips) for bus {bus_id}")
+                print(f"Found {len(trip_headers)} trip headers for bus {bus_id}")
                 
                 result = []
                 
-                # Process each table separately
-                for table_index, start_idx in enumerate(table_start_indices):
-                    trip_id = trip_ids[table_index]
-                    print(f"Processing trip {trip_id} for bus {bus_id}")
-                    
-                    # The header row is always one line after the table start indicator
-                    headers_idx = start_idx + 1
-                    
-                    # Make sure we have a header row
-                    if headers_idx < len(lines):
-                        headers = lines[headers_idx].split('\t')
+                # Process each trip section
+                for header in trip_headers:
+                    # Extract trip ID from header text
+                    if "PDX_TRIP" in header.text:
+                        trip_id = header.text.split("PDX_TRIP")[-1].strip()
+                        print(f"Processing trip {trip_id} for bus {bus_id}")
                         
-                        # Clean up headers
-                        cleaned_headers = []
-                        for header in headers:
-                            cleaned_headers.append(header.strip())
-                        
-                        # Determine the range of data rows for this table
-                        data_start_idx = headers_idx + 1
-                        data_end_idx = len(lines)
-                        
-                        # If there's another table, stop at that table
-                        if table_index < len(table_start_indices) - 1:
-                            data_end_idx = table_start_indices[table_index + 1]
-                        
-                        # Process data rows for this table
-                        for line_index in range(data_start_idx, data_end_idx):
-                            if line_index >= len(lines):
-                                break
+                        # Find the next table after this header
+                        table = header.find_next('table')
+                        if table:
+                            # Find all rows in the table
+                            rows = table.find_all('tr')
+                            
+                            # The first row contains headers
+                            if len(rows) >= 2:  # Need at least header + one data row
+                                header_row = rows[0]
+                                header_cells = header_row.find_all('th')
                                 
-                            line = lines[line_index]
-                            if not line.strip():
-                                continue
+                                # Extract header texts
+                                headers = []
+                                for cell in header_cells:
+                                    headers.append(cell.text.strip())
                                 
-                            values = line.split('\t')
-                            if len(values) >= 3:  # Ensure we have at least some data columns
-                                entry = {}
-                                
-                                # Add the bus ID and trip ID to each record for tracking
-                                entry['vehicle_id'] = str(bus_id)
-                                entry['trip_id'] = trip_id
-                                
-                                # Map each value to its header
-                                for i, value in enumerate(values):
-                                    if i < len(cleaned_headers):
-                                        header = cleaned_headers[i]
-                                        # Only add if header is not empty
-                                        if header:
-                                            entry[header] = value.strip() if value else ""
-                                    else:
-                                        # Handle extra values without headers
-                                        entry[f"column_{i}"] = value.strip() if value else ""
-                                
-                                # Only add records that have some useful data
-                                if len(entry) > 2:  # More than just the vehicle_id and trip_id
-                                    result.append(entry)
+                                # Process each data row
+                                for row in rows[1:]:  # Skip the header row
+                                    data_cells = row.find_all('td')
+                                    
+                                    if len(data_cells) >= 3:  # Ensure we have at least some data cells
+                                        entry = {}
+                                        
+                                        # Add the bus ID and trip ID to each record for tracking
+                                        entry['vehicle_id'] = str(bus_id)
+                                        entry['trip_id'] = trip_id
+                                        
+                                        # Map each cell value to its corresponding header
+                                        for i, cell in enumerate(data_cells):
+                                            if i < len(headers):
+                                                header = headers[i]
+                                                # Only add if header is not empty
+                                                if header:
+                                                    entry[header] = cell.text.strip()
+                                            else:
+                                                # Handle extra values without headers
+                                                entry[f"column_{i}"] = cell.text.strip()
+                                        
+                                        # Only add records that have some useful data
+                                        if len(entry) > 2:  # More than just the vehicle_id and trip_id
+                                            result.append(entry)
                 
                 self.api_pull_count += 1
-                print(f"Successfully parsed {len(result)} total records across {len(table_start_indices)} trips for bus {bus_id}")
+                
+                # In case no tables were found but we have HTML
+                if not result and soup.find('table'):
+                    print(f"No trip headers found but tables exist for bus {bus_id}, trying direct table parse")
+                    # Direct table parsing as fallback
+                    tables = soup.find_all('table')
+                    
+                    for table_index, table in enumerate(tables):
+                        rows = table.find_all('tr')
+                        if len(rows) >= 2:
+                            header_row = rows[0]
+                            header_cells = header_row.find_all('th')
+                            headers = [cell.text.strip() for cell in header_cells]
+                            
+                            for row in rows[1:]:
+                                data_cells = row.find_all('td')
+                                if len(data_cells) >= 3:
+                                    entry = {'vehicle_id': str(bus_id), 'trip_id': f"unknown_{table_index}"}
+                                    for i, cell in enumerate(data_cells):
+                                        if i < len(headers) and headers[i]:
+                                            entry[headers[i]] = cell.text.strip()
+                                    
+                                    if len(entry) > 2:
+                                        result.append(entry)
+                
+                print(f"Successfully parsed {len(result)} total records across {len(trip_headers) or len(soup.find_all('table'))} trips/tables for bus {bus_id}")
                 return result
                 
             except Exception as parse_error:
-                print(f"Error parsing data for bus {bus_id}: {parse_error}")
-                print(f"Raw data sample: {text_data[:200]}")
+                print(f"Error parsing HTML data for bus {bus_id}: {parse_error}")
+                print(f"Raw data sample: {html_content[:200]}")
                 self.request_error_count += 1
                 return None
             
@@ -194,9 +204,72 @@ class BusDataPublisher:
         print(f"Records Published: {self.pubsub_publish_count}")
 
 
+def test_single_bus_html(bus_id):
+    """
+    Test function to process a single bus ID for debugging purposes,
+    with focus on HTML structure examination
+    """
+    print(f"Testing single bus ID: {bus_id} with HTML parsing")
+    publisher = BusDataPublisher()
+    
+    # First test the API connection
+    try:
+        print(f"Fetching data from API for bus {bus_id}...")
+        response = requests.get(f"https://busdata.cs.pdx.edu/api/getStopEvents?vehicle_num={bus_id}")
+        print(f"API Response Status: {response.status_code}")
+        print(f"API Response Headers: {response.headers}")
+        print(f"First 500 characters of response: {response.text[:500]}")
+        
+        # Parse with BeautifulSoup to examine the structure
+        soup = BeautifulSoup(response.text, 'html.parser')
+        
+        # Check basic page structure
+        h1_tags = soup.find_all('h1')
+        h2_tags = soup.find_all('h2')
+        tables = soup.find_all('table')
+        
+        print(f"\nHTML Structure:")
+        print(f"- Title (h1 tags): {len(h1_tags)}")
+        for tag in h1_tags[:2]:  # Show up to 2 titles
+            print(f"  * {tag.text.strip()}")
+            
+        print(f"- Trip headers (h2 tags): {len(h2_tags)}")
+        for tag in h2_tags[:3]:  # Show up to 3 trip headers
+            print(f"  * {tag.text.strip()}")
+            
+        print(f"- Tables: {len(tables)}")
+        
+        # Show sample of first table if available
+        if tables:
+            first_table = tables[0]
+            rows = first_table.find_all('tr')
+            print(f"\nFirst table has {len(rows)} rows")
+            
+            # Show headers
+            if rows:
+                headers = rows[0].find_all('th')
+                print(f"Headers ({len(headers)}): {', '.join([h.text.strip() for h in headers[:5]])}...")
+                
+                # Show first data row
+                if len(rows) > 1:
+                    cells = rows[1].find_all('td')
+                    print(f"First data row ({len(cells)} cells): {', '.join([c.text.strip() for c in cells[:5]])}...")
+    
+    except Exception as e:
+        print(f"Error testing API: {e}")
+    
+    # Then test the processing
+    print("\nTesting full processing for the bus...")
+    publisher.process_bus_id(bus_id)
+    publisher.print_statistics()
+
+
 def main():
     try:
         print("Starting Bus Data Publisher...")
+        
+        # Uncomment to test a single bus with HTML parsing
+        #return test_single_bus_html(4202)  # Choose any bus ID that you want to test
         
         print(f"Will process {len(BusDataPublisher.BUS_IDS)} bus IDs")
         print("Initializing publisher client...")
