@@ -8,11 +8,11 @@ import atexit
 import threading
 import time
 
-project_id = "cs510-trimet-query-crew"
+project_id = "test-project"
 subscription_id = "bus-data-sub"
 
 subscriber = pubsub_v1.SubscriberClient()
-subscription_path = subscriber.subscription_path(project_id, subscription_id)
+subscription_path = subscriber.subscription_path(project_id, "test-sub")
 
 output_file = f"bus_data_{datetime.today().strftime('%Y%m%d_%H%M%S')}.json"
 shutdown_event = threading.Event()
