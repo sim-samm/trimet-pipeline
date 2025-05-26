@@ -1,73 +1,91 @@
-from concurrent.futures import TimeoutError
-from google.cloud import pubsub_v1
-from datetime import datetime
-import os
 import json
-import signal
-import atexit
+import bisect
+import logging
 import threading
-import time
+from google.cloud import pubsub_v1
 
-project_id = "test-project"
-subscription_id = "bus-data-sub"
+class RecordCollector:
+    def __init__(self, sort_keys):
+        self.records = []
+        self.sort_keys = sort_keys
+        self.seen = set()
 
-subscriber = pubsub_v1.SubscriberClient()
-subscription_path = subscriber.subscription_path(project_id, "test-sub")
+    def _sort_key(self, record):
+        return tuple(record[k] for k in self.sort_keys)
 
-output_file = f"bus_data_{datetime.today().strftime('%Y%m%d_%H%M%S')}.json"
-shutdown_event = threading.Event()
-record_count = 0
+    def add(self, record):
+        key = self._sort_key(record)
+        if key in self.seen:
+            return  # Duplicate, skip
+        bisect.insort_left(self.records, (key, record))
+        self.seen.add(key)
 
-with open(output_file, 'w') as f:
-    f.write('')
+    def clear(self):
+        self.records.clear()
+        self.seen.clear()
 
-def callback(message: pubsub_v1.subscriber.message.Message) -> None:
-    global record_count
-    try:
-        data = json.loads(message.data.decode('utf-8'))
-
-        with open(output_file, 'a') as f:
-            if os.path.getsize(output_file) == 0:
-                f.write('[\n')  
-            else:
-                f.write(',\n')  
-            f.write(json.dumps(data))
-
-        record_count += 1
-
-        if record_count % 50000 == 0:
-            print(f"Processed {record_count} messages so far...")
-
-        message.ack()  
-    except Exception as e:
-        print(f"Error processing message: {e}")
-        message.nack()  
-
-def finalize_json_file():
-    if os.path.exists(output_file) and os.path.getsize(output_file) > 0:
-        with open(output_file, 'a') as f:
-            f.write('\n]')  
-
-def handle_vm_shutdown(signum, frame):
-    global vm_shutdown_flag
-    print("Shutdown signal received! Beginning graceful shutdown...")
-    print(f"{record_count} records written to {output_file}.")
-    shutdown_event.set()
-    streaming_pull_future.cancel()
-
-signal.signal(signal.SIGTERM, handle_vm_shutdown)
-atexit.register(finalize_json_file)
-
-with subscriber:
-    while True:
+class BusDataReceiver(RecordCollector): 
+    def __init__(self, sub_id, sort_keys, wait):
+        super().__init__(sort_keys)
+        self.project_id = "cs510-trimet-query-crew"
+        self.subscriber = pubsub_v1.SubscriberClient()
+        self.sub_path = self.subscriber.subscription_path(self.project_id, sub_id)
+        self.logger = logging.getLogger(__name__) 
+        self.record_count = 0
+        self.timer = None
+        self.wait = wait
+        self.lock = threading.Lock()
+    
+    def callback(self, message):
         try:
-            streaming_pull_future = subscriber.subscribe(subscription_path, callback=callback)
-            print(f"Listening for messages on {subscription_path}...\n")
-            streaming_pull_future.result()
+            bus_record = json.loads(message.data.decode('utf-8'))
+            with self.lock:
+                # reset activity timer
+                if self.timer:
+                    self.timer.cancel()
+                self.timer = threading.Timer(self.wait, self.export_records)
+                self.timer.daemon = True # so stray timers are killed
+                self.timer.start()
+                
+                self.add(bus_record)
+                self.record_count += 1
+            message.ack()
         except Exception as e:
-            print(f"Error: subscriber stopped: {e}")
-            if shutdown_event.is_set():
-                break
-            time.sleep(5) #avoid looping on errors
+            self.logger.error(f"Error processing message: {e} | Raw message: {message.data}")
+    
+    def export_records(self):
+        self.logger.info(f"Records received: {self.record_count}")
+        to_return = [record for (_, record) in self.records] #returns records without sort keys
+        print(to_return)
 
-print(f"{record_count} records written to {output_file}.")
+    def start_subscriber(self):
+        with self.subscriber:
+            streaming_pull_future = self.subscriber.subscribe(self.sub_path, callback=self.callback)
+            self.logger.info(f"{'Listening on ' + self.sub_path + ' ':=^50}")
+            try:
+                streaming_pull_future.result()
+            except Exception as e:
+                self.logger.error(f"Error with subscriber: {e}")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,  # Level of capture 
+        format='%(levelname)s - %(message)s',
+        handlers=[
+            logging.FileHandler("busdata.log"),
+            logging.StreamHandler()  # Optional: print to console too
+        ]
+    )
+
+    subscription_ids = ["bus-data-sub", "bus-stops-sub"]
+    sort_keys = [("VEHICLE_ID", "ACT_TIME"), ("vehicle_number", "leave_time")]
+    sort_info = dict(zip(subscription_ids, sort_keys))
+
+    wait_time = 10  # seconds, or whatever feels right
+    subscribers = []
+    for sub_id, sort_key in sort_info.items():
+        subscribers.append(BusDataReceiver(sub_id, sort_key, wait_time))
+
+    for subscriber in subscribers:
+        subscriber.start() 

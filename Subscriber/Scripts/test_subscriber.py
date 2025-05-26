@@ -8,6 +8,9 @@ import atexit
 import threading
 import time
 
+class BusDataRecever:
+    pass
+
 project_id = "test-project"
 subscription_id = "test-sub"
 topic_id = "test-topic"
