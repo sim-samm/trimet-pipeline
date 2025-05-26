@@ -1,3 +1,4 @@
+import json
 import logging
 import requests
 from bs4 import BeautifulSoup
@@ -6,13 +7,13 @@ from google.cloud import pubsub_v1
 from concurrent.futures import as_completed
 
 class BusDataFetcher:
-    def __init__(self, bus_ids, url, topic):
-        self.topic = topic
+    def __init__(self, bus_ids, url, topic_path):
+        self.topic_path = topic_path
         self.publisher = pubsub_v1.PublisherClient()
         self.url = url
         self.bus_ids = bus_ids
         self.session = requests.Session()
-        self.record_counts = {"received": 0, "not_received": 0, "published": 0}
+        self.record_counts = {"received": 0, "not_received": 0, "published_records": 0}
         self.logger = logging.getLogger(__name__) # magic
     
     def fetch(self, bus_id):
@@ -34,25 +35,21 @@ class BusDataFetcher:
         future_list = []
         try:
             for record in bus_records:
-                future = self.publisher.publish(self.topic, record)
+                message = json.dumps(record).encode("utf-8")
+                future = self.publisher.publish(self.topic_path, message)
                 future_list.append(future)
-                self.record_counts["published"] += 1
-
+                self.record_counts["published_records"] += 1
             for future in as_completed(future_list):
                 future.result()  # may raise an exception
-
         except Exception as e:
             self.logger.warning(f"Future publish failed: {e}")
     
     def log_results(self):
-        for status, count in self.record_counts.items():
-            self.logger.info(f"{status.capitalize().replace('_', ' ')}: {count}")
-
         total_buses = len(self.bus_ids)
         received = self.record_counts.get("received", 0)
-
+        for status, count in self.record_counts.items():
+            self.logger.info(f"{status.capitalize().replace('_', ' ')}: {count}")
         self.logger.info(f"Total Buses Processed: {total_buses}")
-
         if total_buses > 0:
             percent_received = received / total_buses * 100
             self.logger.info(f"Percentage Received: {percent_received:.2f}%")
@@ -71,18 +68,16 @@ class BusDataFetcher:
         self.log_results()
 
 class BreadcrumbsFetcher(BusDataFetcher):
-    def __init__(self, bus_ids, url):
-        super().__init__(bus_ids, url)
-        self.filename = "breadcrumbs_" + self.filename
+    def __init__(self, bus_ids, url, topic_path):
+        super().__init__(bus_ids, url, topic_path)
     
     def parse(self, resp):
         return resp.json()
 
 
 class StopEventsFetcher(BusDataFetcher):
-    def __init__(self, bus_ids, url):
-        super().__init__(bus_ids, url)
-        self.filename = "stopevents_" + self.filename
+    def __init__(self, bus_ids, url, topic_path):
+        super().__init__(bus_ids, url, topic_path)
     
     def parse(self, resp):
         soup = BeautifulSoup(resp.text, 'html.parser')
@@ -123,7 +118,7 @@ if __name__ == "__main__":
         "stopevents": "https://busdata.cs.pdx.edu/api/getStopEvents?vehicle_num="
     }
 
-    topics = {
+    topic_paths = {
         "breadcrumbs": "projects/cs510-trimet-query-crew/topics/bus-data",
         "stopevents": "projects/cs510-trimet-query-crew/topics/bus-stops"
     }
@@ -132,8 +127,8 @@ if __name__ == "__main__":
 
     #use 4202 for testing
     fetchers = [
-        BreadcrumbsFetcher(bus_ids, urls["breadcrumbs"], topics["breadcrumbs"]),
-        StopEventsFetcher(bus_ids, urls["stopevents"], topics["stopevents"])
+        BreadcrumbsFetcher(bus_ids, urls["breadcrumbs"], topic_paths["breadcrumbs"]),
+        StopEventsFetcher(bus_ids, urls["stopevents"], topic_paths["stopevents"])
     ]
 
     start = datetime.now()
@@ -141,4 +136,4 @@ if __name__ == "__main__":
     end = datetime.now()
     elapsed = end - start
     logging.info(f"{' Total Time Elapsed ':=^50}")
-    logging.info(f"Fetched in: {end - start}")
+    logging.info(f"Fetched and Publshed in: {end - start}")

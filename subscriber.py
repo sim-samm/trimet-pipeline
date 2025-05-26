@@ -56,9 +56,9 @@ class BusDataReceiver(RecordCollector):
     def export_records(self):
         self.logger.info(f"Records received: {self.record_count}")
         to_return = [record for (_, record) in self.records] #returns records without sort keys
-        print(to_return)
+        print(to_return[:10])
 
-    def start_subscriber(self):
+    def start(self):
         with self.subscriber:
             streaming_pull_future = self.subscriber.subscribe(self.sub_path, callback=self.callback)
             self.logger.info(f"{'Listening on ' + self.sub_path + ' ':=^50}")
