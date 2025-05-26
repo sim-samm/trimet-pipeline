@@ -99,7 +99,7 @@ if __name__ == "__main__":
         level=logging.INFO,  # Capture level
         format='%(levelname)s - %(message)s',
         handlers=[
-            logging.FileHandler("busdata.log"),
+            logging.FileHandler("publisher.log"),
             logging.StreamHandler()  # Optional: print to console too
         ]
     )
@@ -107,7 +107,7 @@ if __name__ == "__main__":
 
     def fetch_all(fetchers):
         for fetcher in fetchers:
-            fetcher.logger.info(f"{' Fetching ' + fetcher.__class__.__name__ + ' ':=^50}")
+            fetcher.logger.info(f"{' Fetching ' + fetcher.__class__.__name__ + ' ':=^60}")
             try:
                 fetcher.fetch_all()
             except Exception as e:
