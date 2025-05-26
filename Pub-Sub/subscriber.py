@@ -81,12 +81,10 @@ class BusDataReceiver(RecordCollector):
         except Exception as e:
             self.logger.error(f"Error processing message: {e} | Raw message: {message.data}")
     
-    def export_records(self):
+    def export(self):
         with self.lock: #return records without sort key
-            to_return = [record for (_, record) in sorted(self.records)] 
-            self.logger.info(f"Records received: {len(to_return)}")
-            print(f"Sample records:\n{to_return[:10]}:")
-            self.stop()
+            to_export = [record for (_, record) in sorted(self.records)] 
+            return to_export
     
     def stop(self):
         """Stop the subscriber, cancel timer, clear memory"""
@@ -96,12 +94,10 @@ class BusDataReceiver(RecordCollector):
         if self.streaming_pull_future:
             self.streaming_pull_future.cancel()
         self.subscriber.close()
-        self.clear()
-        gc.collect()
     
     def start(self):
         with self.lock: # Start initial timer in case no messages arrive
-            self.timer = DebounceTimer(self.wait, self.export_records)
+            self.timer = DebounceTimer(self.wait, self.stop)
         # Start and wait for the stop signal instead of streaming_pull_future.result()
         self.streaming_pull_future = self.subscriber.subscribe(self.sub_path, callback=self.callback)
         try:
@@ -116,8 +112,16 @@ def run_subscribers_sequentially(subscription_ids, sort_keys_list, wait_time):
     for i, (sub_id, sort_keys) in enumerate(zip(subscription_ids, sort_keys_list)):
         logging.info(f"{' Listening on ' + sub_id + ' ':=^60}")
         subscriber = BusDataReceiver(sub_id, sort_keys, wait_time)
-        subscriber.start()  # This will block until the subscriber stops itself
-        time.sleep(1) #small delay
+        subscriber.start()  # Blocks until subscriber stops itself
+        records = subscriber.export()
+        logging.info(f"Records received: {len(records)}")
+
+        #Pass records to next phase of pipeline...
+
+        #Clear Memory
+        subscriber.clear()
+        gc.collect()
+        time.sleep(1) #small delay between
 
 if __name__ == "__main__":
     logging.basicConfig(
