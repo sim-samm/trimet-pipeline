@@ -18,7 +18,7 @@ def main():
     
     #Define subscriber variables
     subscription_ids = ["bus-data-sub", "bus-stops-sub"]
-    sort_keys = [("VEHICLE_ID", "ACT_TIME"), ("vehicle_number", "leave_time")]
+    sort_keys = [("VEHICLE_ID", "EVENT_NO_TRIP", "ACT_TIME"), ("vehicle_number", "trip_number", "leave_time")]
     wait_time = 10  # seconds, or whatever feels right
     
     # Run subscribers sequentially
