@@ -131,6 +131,5 @@ if __name__ == "__main__":
     start = datetime.now()
     fetch_all(fetchers)
     end = datetime.now()
-    elapsed = end - start
     logging.info(f"{' Total Time Elapsed ':=^60}")
     logging.info(f"Fetched and Publshed in: {end - start}")

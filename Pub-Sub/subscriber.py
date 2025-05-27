@@ -1,13 +1,10 @@
-import gc
-import time
 import json
 import heapq
 import logging
 import threading
-from datetime import datetime
 from google.cloud import pubsub_v1
 
-class DebounceTimer:
+class Timer:
     def __init__(self, wait, callback):
         self.wait = wait
         self.callback = callback
@@ -33,7 +30,7 @@ class DebounceTimer:
             self.event.clear()
             # Wait for self.wait seconds or until event is set
             if not self.event.wait(self.wait):  # Timeout = no new messages!
-                self.callback()  # Debounce timeout hit!
+                self.callback()  #  timeout hit!
 
 class RecordCollector:
     def __init__(self, sort_keys):
@@ -83,11 +80,10 @@ class BusDataReceiver(RecordCollector):
     
     def export(self):
         with self.lock: #return records without sort key
-            to_export = [record for (_, record) in sorted(self.records)] 
-            return to_export
+            return [record for (_, record) in sorted(self.records)] 
     
     def stop(self):
-        """Stop the subscriber, cancel timer, clear memory"""
+        """Stop the subscriber and cancel timer"""
         self.should_stop.set()
         if self.timer:
             self.timer.stop()
@@ -97,7 +93,7 @@ class BusDataReceiver(RecordCollector):
     
     def start(self):
         with self.lock: # Start initial timer in case no messages arrive
-            self.timer = DebounceTimer(self.wait, self.stop)
+            self.timer = Timer(self.wait, self.stop)
         # Start and wait for the stop signal instead of streaming_pull_future.result()
         self.streaming_pull_future = self.subscriber.subscribe(self.sub_path, callback=self.callback)
         try:
@@ -107,40 +103,3 @@ class BusDataReceiver(RecordCollector):
             self.logger.error(f"Error with subscriber: {e}")
         finally:
             self.stop()
-
-def run_subscribers_sequentially(subscription_ids, sort_keys_list, wait_time):
-    for i, (sub_id, sort_keys) in enumerate(zip(subscription_ids, sort_keys_list)):
-        logging.info(f"{' Listening on ' + sub_id + ' ':=^60}")
-        subscriber = BusDataReceiver(sub_id, sort_keys, wait_time)
-        subscriber.start()  # Blocks until subscriber stops itself
-        records = subscriber.export()
-        logging.info(f"Records received: {len(records)}")
-
-        #Pass records to next phase of pipeline...
-
-        #Clear Memory
-        subscriber.clear()
-        gc.collect()
-        time.sleep(1) #small delay between
-
-if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,  # Changed to DEBUG for troubleshooting
-        format='%(levelname)s - %(message)s',
-        handlers=[
-            logging.FileHandler("subscriber.log"),
-            logging.StreamHandler()  # Optional: print to console too
-        ]
-    )
-    
-    subscription_ids = ["bus-data-sub", "bus-stops-sub"]
-    sort_keys = [("VEHICLE_ID", "ACT_TIME"), ("vehicle_number", "leave_time")]
-    wait_time = 10  # seconds, or whatever feels right
-    
-    # Run subscribers sequentially
-    start = datetime.now()
-    run_subscribers_sequentially(subscription_ids, sort_keys, wait_time)
-    end = datetime.now()
-    elapsed = end - start
-    logging.info(f"{' Total Time Elapsed ':=^60}")
-    logging.info(f"Recieved and sorted in: {end - start}")
