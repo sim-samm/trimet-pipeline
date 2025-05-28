@@ -12,7 +12,6 @@ class BusDataFetcher:
         self.publisher = pubsub_v1.PublisherClient()
         self.url = url
         self.bus_ids = bus_ids
-        self.future_list =[]
         self.session = requests.Session()
         self.record_counts = {"received": 0, "not_received": 0, "published_records": 0}
         self.logger = logging.getLogger(__name__) # magic
@@ -33,11 +32,17 @@ class BusDataFetcher:
         pass # ovewritten by base class
 
     def publish(self, bus_records):
+        future_list =[]
         for record in bus_records:
             message = json.dumps(record).encode("utf-8")
             future = self.publisher.publish(self.topic_path, message)
             self.future_list.append(future)
             self.record_counts["published_records"] += 1
+        try:
+            for future in as_completed(future_list):
+                future.result()  
+        except Exception as e:
+            self.logger.warning(f"Future publish failed: {e}")
     
     def log_results(self):
         total_buses = len(self.bus_ids)
@@ -52,19 +57,14 @@ class BusDataFetcher:
             self.logger.info("Percentage Received: N/A (no buses)")
     
     def fetch_all(self):
-        try:
-            for bus_id in self.bus_ids:
-                resp = self.fetch(bus_id)
-                if resp is not None:
-                    bus_records = self.parse(resp)
-                    self.publish(bus_records)
-                    self.record_counts["received"] += 1
-                else:
-                    self.record_counts["not_received"] += 1
-            for future in as_completed(self.future_list):
-                future.result()  # may raise an exception
-        except Exception as e:
-            self.logger.warning(f"Future publish failed: {e}")
+        for bus_id in self.bus_ids:
+            resp = self.fetch(bus_id)
+            if resp is not None:
+                bus_records = self.parse(resp)
+                self.publish(bus_records)
+                self.record_counts["received"] += 1
+            else:
+                self.record_counts["not_received"] += 1
         self.log_results()
 
 class BreadcrumbsFetcher(BusDataFetcher):
