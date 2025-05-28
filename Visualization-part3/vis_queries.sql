@@ -145,3 +145,71 @@ ORDER BY trip_id, tstamp;
 Visualization 5a, 5b, 5c, ….Three or more additional visualizations of your choice. 
                             Indicate why you chose each particular visualization.
 */
+
+-- What is the average speed of buses by route during weekday mornings (6–9 AM)?
+\if vis_query='vis5a'
+
+SELECT t.route_id, AVG(b.speed) AS avg_speed
+FROM BreadCrumb b
+JOIN Trip t ON b.trip_id = t.trip_id
+WHERE t.service_key = 'Weekday'
+  AND b.tstamp::time BETWEEN '06:00:00' AND '09:00:00'
+GROUP BY t.route_id
+ORDER BY avg_speed DESC;
+
+\endif
+
+-- Which trips spent the most time stopped (speed = 0) during a given weekday?
+\if vis_query='vis5b'
+
+SELECT b.trip_id, COUNT(*) AS num_stops
+FROM BreadCrumb b
+JOIN Trip t ON b.trip_id = t.trip_id
+WHERE t.service_key = 'Weekday'
+  AND b.tstamp::date = '2023-05-20'  -- change date
+  AND b.speed = 0
+GROUP BY b.trip_id
+ORDER BY num_stops DESC
+LIMIT 10;
+
+\endif
+
+-- Which weekday bus trips heading outbound from Portland crossed the Hawthorne 
+-- Bridge between 7 AM and 9 AM, and what was the average speed while crossing 
+-- the bridge compared to the rest of the trip?
+\if vis_query='vis5c'
+
+WITH outbound_trips AS (
+    SELECT DISTINCT b.trip_id
+    FROM BreadCrumb b
+    JOIN Trip t ON b.trip_id = t.trip_id
+    WHERE t.service_key = 'Weekday'
+      AND t.direction = 'Out'
+      AND b.tstamp::time BETWEEN '07:00:00' AND '09:00:00'
+      AND b.latitude BETWEEN 45.5100 AND 45.5130
+      AND b.longitude BETWEEN -122.6730 AND -122.6690
+),
+bridge_speeds AS (
+    SELECT b.trip_id, AVG(b.speed) AS avg_bridge_speed
+    FROM BreadCrumb b
+    WHERE b.trip_id IN (SELECT trip_id FROM outbound_trips)
+      AND b.latitude BETWEEN 45.5100 AND 45.5130
+      AND b.longitude BETWEEN -122.6730 AND -122.6690
+    GROUP BY b.trip_id
+),
+trip_speeds AS (
+    SELECT b.trip_id, AVG(b.speed) AS avg_trip_speed
+    FROM BreadCrumb b
+    WHERE b.trip_id IN (SELECT trip_id FROM outbound_trips)
+    GROUP BY b.trip_id
+)
+SELECT 
+    ts.trip_id,
+    ts.avg_trip_speed,
+    bs.avg_bridge_speed,
+    ROUND(bs.avg_bridge_speed - ts.avg_trip_speed, 2) AS speed_diff
+FROM trip_speeds ts
+JOIN bridge_speeds bs ON ts.trip_id = bs.trip_id
+ORDER BY speed_diff DESC;
+
+\endif
