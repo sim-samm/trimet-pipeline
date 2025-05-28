@@ -50,15 +50,12 @@ class RecordCollector:
             return  # Erroneous Record or Duplicate, skip
         heapq.heappush(self.records, (key, record))
         self.seen.add(key)
-    
-    def clear(self):
-        self.records.clear()
-        self.seen.clear()
 
 class BusDataReceiver(RecordCollector): 
     def __init__(self, sub_id, sort_keys, wait):
         super().__init__(sort_keys)
         self.logger = logging.getLogger(__name__) 
+        self.sub_id = sub_id
         self.project_id = "cs510-trimet-query-crew"
         self.subscriber = pubsub_v1.SubscriberClient()
         self.sub_path = self.subscriber.subscription_path(self.project_id, sub_id)
@@ -80,7 +77,9 @@ class BusDataReceiver(RecordCollector):
     
     def export(self):
         with self.lock: #return records without sort key
-            return [record for (_, record) in sorted(self.records)] 
+            to_export = [record for (_, record) in sorted(self.records)] 
+            self.logger.info(f"Records received: {len(to_export)}")
+            return to_export
     
     def stop(self):
         """Stop the subscriber and cancel timer"""
@@ -96,6 +95,7 @@ class BusDataReceiver(RecordCollector):
             self.timer = Timer(self.wait, self.stop)
         # Start and wait for the stop signal instead of streaming_pull_future.result()
         self.streaming_pull_future = self.subscriber.subscribe(self.sub_path, callback=self.callback)
+        self.logger.info(f"{' Listening on ' + self.sub_id + ' ':=^60}")
         try:
             while not self.should_stop.is_set():
                 self.should_stop.wait(timeout=1.0)  # Check every second

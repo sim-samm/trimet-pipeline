@@ -3,7 +3,8 @@ import time
 import logging
 from datetime import datetime
 from subscriber import BusDataReceiver
-from assertions import BusDataAsserter
+from asserter import BusDataAsserter
+from loader import BusDataLoader
 
 def main():
     #Setup Logging
@@ -21,26 +22,33 @@ def main():
     sort_keys = [("VEHICLE_ID", "EVENT_NO_TRIP", "ACT_TIME"), ("vehicle_number", "trip_number", "leave_time")]
     wait_time = 10  # seconds, or whatever feels right
     
-    # Run subscribers sequentially
+    # Run The Pipeline
     start = datetime.now()
-    for i, (sub_id, sort_keys) in enumerate(zip(subscription_ids, sort_keys)):
-        logging.info(f"{' Listening on ' + sub_id + ' ':=^60}")
-        subscriber = BusDataReceiver(sub_id, sort_keys, wait_time)
-        subscriber.start()  # Blocks until subscriber stops itself
-        records = subscriber.export()
-        logging.info(f"Records received: {len(records)}")
-        asserter = BusDataAsserter(records)
-        asserter.run_asserts()
-        to_load = asserter.export_stringio()
-        # load into database
+    for sub_id, sort_keys in zip(subscription_ids, sort_keys):
+        try:
+            #Clear memory from previous
+            gc.collect()
 
-        #Clear Memory
-        subscriber.clear()
-        gc.collect()
-        time.sleep(1) #small delay between
+            # Subscribe
+            subscriber = BusDataReceiver(sub_id, sort_keys, wait_time)
+            subscriber.start()  # Blocks until no records received
+            records = subscriber.export()
+
+            #Assert
+            asserter = BusDataAsserter(records)
+            asserter.run_asserts()
+            to_load = asserter.df
+
+            #Load
+            loader = BusDataLoader(to_load)
+            loader.copy_load()
+
+            time.sleep(1) #small delay between
+        except Exception as e:
+            logging.warning(f"Broken Pipe: {e}")
     end = datetime.now()
     logging.info(f"{' Total Time Elapsed ':=^60}")
-    logging.info(f"Recieved and sorted in: {end - start}")
+    logging.info(f"{end - start}")
 
 if __name__ == "__main__":
     main()
