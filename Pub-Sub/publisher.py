@@ -32,15 +32,15 @@ class BusDataFetcher:
         pass # ovewritten by base class
 
     def publish(self, bus_records):
-        future_list = []
+        future_list =[]
+        for record in bus_records:
+            message = json.dumps(record).encode("utf-8")
+            future = self.publisher.publish(self.topic_path, message)
+            self.future_list.append(future)
+            self.record_counts["published_records"] += 1
         try:
-            for record in bus_records:
-                message = json.dumps(record).encode("utf-8")
-                future = self.publisher.publish(self.topic_path, message)
-                future_list.append(future)
-                self.record_counts["published_records"] += 1
             for future in as_completed(future_list):
-                future.result()  # may raise an exception
+                future.result()  
         except Exception as e:
             self.logger.warning(f"Future publish failed: {e}")
     

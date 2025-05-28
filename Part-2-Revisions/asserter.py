@@ -175,14 +175,6 @@ class BusDataAsserter:
         except AssertionError as e:
             self.logger.warning(f"Failed assertion: {e}")
 
-    def export_stringio(self):
-        csv = self.df.to_csv(index=False)
-        return io.StringIO(csv)  # returns file-like stream
-
-    def clear(self):
-        del self.df
-        self.fails.clear()
-    
     def log_results(self):
         self.logger.info(f"{' Records Removed by Assertion ':=^60}")
         total_removed = 0
