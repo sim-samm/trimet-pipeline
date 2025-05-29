@@ -11,7 +11,7 @@ for file in "$ARCHIVE_DIR"/*; do
     echo "📦 Processing: $(basename "$file")"
 
     # 🧙‍♂️ Run publisher.py with the file as an argument
-    if python publisher.py "$file"; then
+    if python archive_pipeline.py "$file"; then
         echo "🗑️ Deleting: $(basename "$file")"
         rm "$file"
     else
