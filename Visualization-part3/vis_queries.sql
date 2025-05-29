@@ -21,7 +21,7 @@ Visualization 1.A visualization of speeds for a single trip for any bus that
                 within the rectangle bounded by (45.505621, -122.668632),  and 
                 (45.504416, -122.665738).
 */
-\if :vis_query='vis1'
+\if :vis1
 
 WITH tilikum_trips AS (
     SELECT DISTINCT trip_id
@@ -50,7 +50,7 @@ ORDER BY tstamp;
 Visualization 2.Any single trip on route 20 (you choose which trip) between the hours 
                 of 4pm and 6pm (you choose which date).
 */
-\if :vis_query='vis2'
+\if :vis2
 
 WITH candidate_trips AS (
     SELECT trip_id
@@ -85,7 +85,7 @@ ORDER BY tstamp;
 Visualization 3.All trips that traveled to and from PSU campus on any single weekday 
                 morning (you choose which date) between 9am and 11am.
 */
-\if vis_query='vis3'
+\if :vis3
 
 WITH psu_area AS (
     SELECT trip_id
@@ -124,7 +124,7 @@ Visualization 4.All trips that traveled within 1km of Ladd Circle Park
                 (45.508537, -122.649434) on any selected morning before 11am (you 
                 choose which date).
 */
-\if :vis_query='vis4'
+\if :vis4
 
 WITH trips_near_ladd AS (
     SELECT DISTINCT trip_id
@@ -147,7 +147,7 @@ Visualization 5a, 5b, 5c, ….Three or more additional visualizations of your ch
 */
 
 -- What is the average speed of buses by route during weekday mornings (6–9 AM)?
-\if vis_query='vis5a'
+\if :vis5a
 
 SELECT t.route_id, AVG(b.speed) AS avg_speed
 FROM BreadCrumb b
@@ -160,7 +160,7 @@ ORDER BY avg_speed DESC;
 \endif
 
 -- Which trips spent the most time stopped (speed = 0) during a given weekday?
-\if vis_query='vis5b'
+\if :vis5b
 
 SELECT b.trip_id, COUNT(*) AS num_stops
 FROM BreadCrumb b
@@ -177,7 +177,7 @@ LIMIT 10;
 -- Which weekday bus trips heading outbound from Portland crossed the Hawthorne 
 -- Bridge between 7 AM and 9 AM, and what was the average speed while crossing 
 -- the bridge compared to the rest of the trip?
-\if vis_query='vis5c'
+\if :vis5c
 
 WITH outbound_trips AS (
     SELECT DISTINCT b.trip_id
