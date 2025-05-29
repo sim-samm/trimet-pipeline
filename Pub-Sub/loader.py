@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from pyproj import Transformer
 
 class BusDataLoader():
-    def __init__(self, load_df, base_date="2023-01-01"):
+    def __init__(self, load_df, base_date="2000-01-01"):
         self.load_df = pd.DataFrame(load_df)
         self.table_names = ['trip', 'breadcrumb']
         self.logger = logging.getLogger(__name__)

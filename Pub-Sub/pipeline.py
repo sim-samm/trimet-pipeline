@@ -12,7 +12,7 @@ def main():
         level=logging.INFO,  # Change to DEBUG for troubleshooting
         format='%(levelname)s - %(message)s',
         handlers=[
-            logging.FileHandler("subscriber.log"),
+            logging.FileHandler("pipeline.log"),
             logging.StreamHandler()  # Optional: print to console too
         ]
     )
@@ -40,11 +40,10 @@ def main():
                 asserter.run_asserts()
                 records = asserter.df
             except Exception as e:
-                logging.info(f"{' No Assertions Perfomed ':x^60}")
+                logging.info(f"{' No Assertions Perfomed ':-^60}")
 
             #Load
             loader = BusDataLoader(records)
-            loader.create_schema(prefix="test_")
             loader.copy_load()
 
             time.sleep(1) #small delay between
