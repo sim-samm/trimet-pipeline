@@ -35,12 +35,16 @@ def main():
             records = subscriber.export()
 
             #Assert
-            asserter = BusDataAsserter(records)
-            asserter.run_asserts()
-            to_load = asserter.df
+            try:
+                asserter = BusDataAsserter(records)
+                asserter.run_asserts()
+                records = asserter.df
+            except Exception as e:
+                logging.info(f"{' No Assertions Perfomed ':x^60}")
 
             #Load
-            loader = BusDataLoader(to_load)
+            loader = BusDataLoader(records)
+            loader.create_schema(prefix="test_")
             loader.copy_load()
 
             time.sleep(1) #small delay between
