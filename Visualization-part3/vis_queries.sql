@@ -60,8 +60,8 @@ WITH candidate_trips AS (
 filtered_trips AS (
     SELECT DISTINCT b.trip_id
     FROM BreadCrumb b
-    JOIN candidate_trips c ON b.trip_id = c.trip_id
-    WHERE b.tstamp::date = '2023-01-09' --jan, 9th
+    WHERE b.trip_id IN (SELECT trip_id FROM candidate_trips)
+      AND b.tstamp::date > '2023-01-09' --after jan, 9th
       AND b.tstamp::time BETWEEN '16:00:00' AND '18:00:00'
 ),
 random_trip AS (
