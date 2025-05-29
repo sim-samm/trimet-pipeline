@@ -61,23 +61,21 @@ filtered_trips AS (
     SELECT DISTINCT b.trip_id
     FROM BreadCrumb b
     WHERE b.trip_id IN (SELECT trip_id FROM candidate_trips)
-      AND b.tstamp::date > '2023-01-09' --after jan, 9th
       AND b.tstamp::time BETWEEN '16:00:00' AND '18:00:00'
 ),
 random_trip AS (
     SELECT trip_id
     FROM filtered_trips
-    ORDER BY RANDOM()
-    LIMIT 1
+    ORDER BY RANDOM()    LIMIT 1
 )
 SELECT 
-    tstamp,
-    latitude,
-    longitude,
-    speed
-FROM BreadCrumb
-WHERE trip_id = (SELECT trip_id FROM random_trip)
-ORDER BY tstamp;
+    b.tstamp,
+    b.latitude,
+    b.longitude,
+    b.speed
+FROM BreadCrumb b
+WHERE b.trip_id = (SELECT trip_id FROM random_trip)
+ORDER BY b.tstamp;
 
 
 \endif
